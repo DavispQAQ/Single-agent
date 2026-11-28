@@ -1,0 +1,7 @@
+[project]
+name = "single-agent"
+version = "0.1.0"
+requires-python = ">=3.14"
+dependencies = [
+    "anthropic>=2.4.0",
+]

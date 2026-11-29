@@ -59,6 +59,40 @@ For each user message, `agent_turn()` repeats these steps:
 
 A tool that fails returns its error as a `tool_result` instead of crashing the program, so the model can fix its call or explain the problem. DeepSeek ignores the `is_error` flag, so the error text also starts with `Error:`.
 
+### Tests and eval set (v3)
+
+There are two kinds of checks. The tests are free and run offline; the eval set asks the real model.
+
+**Unit tests** (`tests/`) check the tools and the agent loop without calling the model:
+
+```powershell
+uv run --locked pytest
+```
+
+- `test_tools.py` builds a small project in a temporary folder and checks that the tools list, search and read it correctly, and that `.env`, `node_modules`, binary files and paths outside the project are refused.
+- `test_agent.py` replaces the DeepSeek client with a fake one that returns scripted replies. It checks that every tool call gets a result with the matching `tool_use_id`, that a failing tool does not stop the loop, and that the loop gives up after `MAX_STEPS` calls.
+
+**Eval set** (`evals/`) measures how often the real agent answers correctly. `evals/sample_project/` is a small made-up bookshop whose code never changes, and `evals/cases.json` holds questions about it, each with the words a correct answer must contain (for example, the hashing question needs `hash_password` and `auth.py`).
+
+```powershell
+uv run --locked --env-file .env python -m evals.run_eval
+```
+
+Result on 2026-11-29 (one run, `deepseek-v4-pro`):
+
+```
+PASS  [3 model calls]  Which port does the bookshop server listen on?
+PASS  [3 model calls]  Which function hashes passwords, and in which file is it defined?
+PASS  [3 model calls]  How many PBKDF2 iterations are used when hashing a password?
+PASS  [4 model calls]  What happens if someone adds more books to a cart than allowed? Name the error and the limit.
+PASS  [4 model calls]  Which discount code gives the biggest discount, and how big is it?
+PASS  [3 model calls]  In which file is the Book class defined, and what fields does it have?
+
+6/6 passed (100%)
+```
+
+The set is small and the sample project is easy, so 100% here means the tools and prompt work, not that the agent is never wrong. Harder questions belong in `cases.json` as they come up. Model answers vary between runs, so the result can change.
+
 ### Conversation history (from v0)
 
 - DeepSeek offers an [Anthropic-compatible API](https://api-docs.deepseek.com/guides/anthropic_api), so the program uses the `anthropic` Python SDK pointed at `https://api.deepseek.com/anthropic`.
@@ -93,7 +127,7 @@ Type `exit` or press Ctrl+C to quit.
 - [x] **v0**: terminal chat with conversation history
 - [x] **v1**: hand-written agent loop with 3 tools
 - [x] **v2**: a concrete use case, with tools designed for it (code Q&A)
-- [ ] **v3**: tests and a small eval set to measure success rate
+- [x] **v3**: tests and a small eval set to measure success rate
 - [ ] **v4**: error handling, retries, logging and token cost tracking
 - [ ] **v5**: context management or memory, possibly MCP
 - [ ] **v6**: CI with GitHub Actions, plus a simple web UI or Docker image

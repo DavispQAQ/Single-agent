@@ -5,3 +5,12 @@ requires-python = ">=3.14"
 dependencies = [
     "anthropic>=2.4.0",
 ]
+
+[dependency-groups]
+dev = [
+    "pytest>=9.2.0",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]  # so the tests can import agent.py and tools.py

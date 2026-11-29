@@ -62,17 +62,21 @@ def agent_turn(client, messages):
     return ""
 
 
+def make_client():
+    # DeepSeek offers an Anthropic-compatible API, so the anthropic SDK works with it.
+    return anthropic.Anthropic(
+        base_url="https://api.deepseek.com/anthropic",
+        api_key=os.environ["DEEPSEEK_API_KEY"],
+    )
+
+
 def main():
     # The project to ask about: the folder given on the command line, or this one.
     tools.ROOT = Path(sys.argv[1] if len(sys.argv) > 1 else ".").resolve()
     if not tools.ROOT.is_dir():
         sys.exit(f"There is no folder at {tools.ROOT}")
 
-    # DeepSeek offers an Anthropic-compatible API, so the anthropic SDK works with it.
-    client = anthropic.Anthropic(
-        base_url="https://api.deepseek.com/anthropic",
-        api_key=os.environ["DEEPSEEK_API_KEY"],
-    )
+    client = make_client()
     messages = []  # the API keeps no state, so we resend the whole conversation each turn
     print(f"Hola! This is {MODEL}, ready to answer questions about the code in {tools.ROOT}. (Type 'exit' or 'quit' to stop.)")
 

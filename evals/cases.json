@@ -1,0 +1,14 @@
+[
+  {"question": "Which port does the bookshop server listen on?",
+   "expect": ["8080"]},
+  {"question": "Which function hashes passwords, and in which file is it defined?",
+   "expect": ["hash_password", "auth.py"]},
+  {"question": "How many PBKDF2 iterations are used when hashing a password?",
+   "expect": ["310"]},
+  {"question": "What happens if someone adds more books to a cart than allowed? Name the error and the limit.",
+   "expect": ["CartFullError", "20"]},
+  {"question": "Which discount code gives the biggest discount, and how big is it?",
+   "expect": ["STUDENT", "15"]},
+  {"question": "In which file is the Book class defined, and what fields does it have?",
+   "expect": ["models.py", "isbn", "title", "price"]}
+]

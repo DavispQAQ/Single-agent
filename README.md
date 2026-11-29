@@ -2,13 +2,13 @@
 
 A single AI agent built step by step on [DeepSeek](https://api-docs.deepseek.com/), starting from a plain chat loop and growing one feature per version.
 
-## Current version: v4 — code Q&A agent with retries, logging and cost tracking
+## Current version: v5 — code Q&A agent, hand-written and rebuilt with LangChain
 
 Ask questions about a code project on your computer, such as "where is the login logic?" or "how does it stop a loop?". The agent explores the project with its tools, reads the relevant code, and answers with `path:line` references to what it read. If the project does not contain the answer, it is told to say so instead of guessing.
 
 It runs in the terminal on DeepSeek (`deepseek-v4-pro`). Replies stream in as they are generated, and the model remembers earlier questions, so you can ask follow-ups.
 
-No agent framework: the loop is written by hand with the `anthropic` SDK, so every step is visible in `agent.py`. The tools are in `tools.py`.
+The main version uses no agent framework: the loop is written by hand with the `anthropic` SDK, so every step is visible in `agent.py`. The tools are in `tools.py`. v5 adds a second version, `agent_langchain.py`, built with LangChain on the same tools, and compares the two on the eval set ([below](#langchain-version-v5)).
 
 Example session, asking about this project (every `path:line` in the answer was checked against the code):
 
@@ -64,6 +64,34 @@ For each user message, `agent_turn()` repeats these steps:
 
 A tool that fails returns its error as a `tool_result` instead of crashing the program, so the model can fix its call or explain the problem. DeepSeek ignores the `is_error` flag, so the error text also starts with `Error:`.
 
+### LangChain version (v5)
+
+`agent_langchain.py` is the same agent built with LangChain's `create_agent`, which runs on LangGraph. It uses the same model, system prompt, tool functions and 10-call limit as `agent.py`, so the two can be compared on the same eval set.
+
+| | Hand-written (`agent.py`) | LangChain (`agent_langchain.py`) |
+|---|---|---|
+| Agent loop | `for` loop in `agent_turn()` | `create_agent` |
+| 10-call limit | `MAX_STEPS` in the loop | `ModelCallLimitMiddleware(run_limit=10)` |
+| Tools | `TOOLS` schemas and `run_tool()` | The same functions and schemas, wrapped with `StructuredTool` |
+| Model | `anthropic.Anthropic` with DeepSeek's URL | `ChatAnthropic` with DeepSeek's URL |
+| Conversation history | A list of messages, resent each turn | An `InMemorySaver` checkpointer, one thread per chat |
+| Failed model call | The unfinished question is removed from the history | The unanswered question stays in the thread |
+| Output | Streams the reply as it is generated | Prints each step when it is done |
+
+Eval result on 2026-11-30, both versions run on the same day:
+
+| Version | Passed | Model calls | Tokens (input / cached / output) | Cost |
+|---|---|---|---|---|
+| Hand-written | 6/6 | 20 | 19,493 / 15,872 / 1,722 | $0.0123 |
+| LangChain | 6/6 | 18 | 17,676 / 14,080 / 1,637 | $0.0118 |
+
+With the same model, tools and prompt, the two versions score the same; the small differences in calls and tokens are within normal run-to-run variation. What changes is the code: LangChain supplies the loop, the call limit and the history, while the hand-written version shows each of those steps and decides details such as removing a failed question from the history.
+
+```powershell
+uv run --locked --env-file .env agent_langchain.py                 # chat about this project
+uv run --locked --env-file .env python -m evals.run_eval --langchain
+```
+
 ### Reliability and cost (v4)
 
 **Retries.** The SDK retries network errors, timeouts, rate limits (429) and server errors (5xx) on its own, waiting longer before each try. `MAX_RETRIES = 3` sets how many times.
@@ -110,11 +138,13 @@ uv run --locked pytest
 
 - `test_tools.py` builds a small project in a temporary folder and checks that the tools list, search and read it correctly, and that `.env`, `node_modules`, binary files and paths outside the project are refused.
 - `test_agent.py` replaces the DeepSeek client with a fake one that returns scripted replies. It checks that every tool call gets a result with the matching `tool_use_id`, that a failing tool does not stop the loop, and that the loop gives up after `MAX_STEPS` calls.
+- `test_agent_langchain.py` does the same for the LangChain version with a fake chat model: a tool result reaches the answer, a refused tool goes back to the model as text, and the call limit stops a model that never finishes.
 
 **Eval set** (`evals/`) measures how often the real agent answers correctly. `evals/sample_project/` is a small made-up bookshop whose code never changes, and `evals/cases.json` holds questions about it, each with the words a correct answer must contain (for example, the hashing question needs `hash_password` and `auth.py`).
 
 ```powershell
-uv run --locked --env-file .env python -m evals.run_eval
+uv run --locked --env-file .env python -m evals.run_eval              # hand-written version
+uv run --locked --env-file .env python -m evals.run_eval --langchain  # LangChain version
 ```
 
 Result on 2026-11-29 (`deepseek-v4-pro`, with the v4 cost line):
@@ -158,6 +188,8 @@ Then start the agent from the project folder. With no folder given, it answers q
 
 This runs `deepseek.ps1`, which is short for `uv run --locked --env-file .env agent.py` plus the folder you give.
 
+To use the LangChain version instead, run `uv run --locked --env-file .env agent_langchain.py`, with a folder after it if you like.
+
 The key has its own variable name so it doesn't clash with tools that read `ANTHROPIC_API_KEY`.
 
 Type `exit` or press Ctrl+C to quit.
@@ -169,5 +201,6 @@ Type `exit` or press Ctrl+C to quit.
 - [x] **v2**: a concrete use case, with tools designed for it (code Q&A)
 - [x] **v3**: tests and a small eval set to measure success rate
 - [x] **v4**: error handling, retries, logging and token cost tracking
-- [ ] **v5**: context management or memory, possibly MCP
-- [ ] **v6**: CI with GitHub Actions, plus a simple web UI or Docker image
+- [x] **v5**: the same agent rebuilt with LangChain, compared with the hand-written loop on the eval set
+- [ ] **v6**: context management or memory, possibly MCP
+- [ ] **v7**: CI with GitHub Actions, plus a simple web UI or Docker image

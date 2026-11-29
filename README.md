@@ -2,13 +2,53 @@
 
 A single AI agent built step by step on [DeepSeek](https://api-docs.deepseek.com/), starting from a plain chat loop and growing one feature per version.
 
-## Current version: v1 — agent loop with tools
+## Current version: v2 — code Q&A agent
 
-A multi-turn chat with DeepSeek (`deepseek-v4-pro`) in the terminal that can now call tools. Replies stream in as they are generated, and the model remembers earlier turns.
+Ask questions about a code project on your computer, such as "where is the login logic?" or "how does it stop a loop?". The agent explores the project with its tools, reads the relevant code, and answers with `path:line` references to what it read. If the project does not contain the answer, it is told to say so instead of guessing.
 
-No agent framework: the loop is written by hand with the `anthropic` SDK, so every step is visible in `agent.py`.
+It runs in the terminal on DeepSeek (`deepseek-v4-pro`). Replies stream in as they are generated, and the model remembers earlier questions, so you can ask follow-ups.
 
-### The agent loop
+No agent framework: the loop is written by hand with the `anthropic` SDK, so every step is visible in `agent.py`. The tools are in `tools.py`.
+
+Example session, asking about this project:
+
+```
+You: How does the agent stop a confused model from looping forever?
+
+DeepSeek:
+  [tool] list_files({}) -> README.md agent.py deepseek.ps1 pyproject.toml tools.py uv.lock
+  [tool] search_code({"query": "loop"}) -> README.md:3: A single AI agent built step by step on ...
+
+DeepSeek:
+  [tool] read_file({"path": "agent.py"}) -> 1: """Single-agent v2: a code Q&A agent on DeepSeek. ...
+
+DeepSeek: The agent stops a confused model from looping forever with a hard cap on
+the number of model calls per user message.
+
+- `MAX_STEPS = 10` is defined as "most model calls per user message" — `agent.py:13`
+- The agent loop runs at most that many times: `for _ in range(MAX_STEPS):` — `agent.py:30`
+- If the model still keeps requesting tools after 10 steps, the loop exits and the
+  turn ends without a final answer — `agent.py:61-62`
+```
+
+### Tools
+
+The tools are built for reading code: find the files, search them, then read just the part that matters.
+
+| Tool | What it does |
+|---|---|
+| `list_files` | Lists the project's files as relative paths, at most 200 at a time |
+| `search_code` | Finds a word or phrase in the project (plain text, not case-sensitive) and returns `path:line: text`, at most 50 matches |
+| `read_file` | Reads a text file with line numbers, or only `start_line` to `end_line` of it |
+
+Safety rules shared by all three:
+
+- They only read. Nothing can be changed or deleted.
+- They stay inside the project folder: paths that lead outside it, including through links, are refused.
+- Hidden files and folders (`.env`, `.git`, `.venv`) and dependency folders (`node_modules`, `__pycache__`) are never listed, searched or read, so the API key in `.env` can't reach the model.
+- Files over 100 KB and files that are not UTF-8 text are skipped.
+
+### The agent loop (from v1)
 
 For each user message, `agent_turn()` repeats these steps:
 
@@ -17,28 +57,7 @@ For each user message, `agent_turn()` repeats these steps:
 3. Send all the results back in one user message, as `tool_result` blocks matched by `tool_use_id`.
 4. Go back to step 1. Stop when the model answers without asking for a tool, or after 10 model calls so a confused model can't loop forever.
 
-A tool that fails returns its error as a `tool_result` with `is_error: true`, so the model can fix its call or explain the problem instead of the program crashing.
-
-### Tools
-
-| Tool | What it does | Safety |
-|---|---|---|
-| `get_current_time` | Local date and time with UTC offset | Read-only |
-| `calculate` | Arithmetic: `+ - * / // % **` and parentheses | Parses the expression with `ast` and allows only numbers and operators; never calls `eval()`. Exponents above 100 are refused |
-| `read_file` | Reads a UTF-8 text file | Only inside the working folder; hidden files and folders (`.env`, `.git`) are refused; files over 100 KB are refused |
-
-Example session:
-
-```
-You: What time is it right now, and what is 17.5% of 2394?
-
-DeepSeek:
-  [tool] get_current_time({}) -> 2026-11-29T01:16:09+11:00
-  [tool] calculate({"expression": "17.5 / 100 * 2394"}) -> 418.95
-
-DeepSeek: Right now it's 1:16 AM on November 29, 2026 (UTC+11).
-17.5% of 2394 is 418.95.
-```
+A tool that fails returns its error as a `tool_result` instead of crashing the program, so the model can fix its call or explain the problem. DeepSeek ignores the `is_error` flag, so the error text also starts with `Error:`.
 
 ### Conversation history (from v0)
 
@@ -56,13 +75,14 @@ Put the key in a `.env` file in the project folder. Git ignores this file, so th
 DEEPSEEK_API_KEY=sk-...
 ```
 
-Then start the chat from the project folder:
+Then start the agent from the project folder. With no folder given, it answers questions about this project; give a path to ask about another one:
 
 ```powershell
 .\deepseek
+.\deepseek C:\path\to\another\project
 ```
 
-This runs `deepseek.ps1`, which is short for `uv run --locked --env-file .env agent.py`.
+This runs `deepseek.ps1`, which is short for `uv run --locked --env-file .env agent.py` plus the folder you give.
 
 The key has its own variable name so it doesn't clash with tools that read `ANTHROPIC_API_KEY`.
 
@@ -72,7 +92,7 @@ Type `exit` or press Ctrl+C to quit.
 
 - [x] **v0**: terminal chat with conversation history
 - [x] **v1**: hand-written agent loop with 3 tools
-- [ ] **v2**: a concrete use case, with tools designed for it
+- [x] **v2**: a concrete use case, with tools designed for it (code Q&A)
 - [ ] **v3**: tests and a small eval set to measure success rate
 - [ ] **v4**: error handling, retries, logging and token cost tracking
 - [ ] **v5**: context management or memory, possibly MCP
